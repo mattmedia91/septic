@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>224 Tae Kwon Rd — Well/Septic Screening Map</title>
+<style>
+body{margin:0;padding:12px;background:#0b1018;color:#e2e8f0;font:13px system-ui,sans-serif}
+h1{font-size:18px;margin:0 0 4px}h2{font-size:14px;margin:14px 0 6px}
+svg{width:100%;background:#090e16;border:1px solid #334155;touch-action:none}
+svg text{font:9px monospace;fill:#cbd5e1;user-select:none}
+button,input{background:#1e293b;color:#e2e8f0;border:1px solid #475569;border-radius:6px;padding:5px 8px;margin:2px}
+input{width:62px}.card{border:1px solid #166534;border-radius:6px;padding:5px 8px;margin:4px 0}
+.bad{border-color:#f43f5e;background:#3f0d18}.warn{border-color:#f59e0b}
+.cols{display:flex;flex-wrap:wrap;gap:14px}.cols>div{flex:1 1 300px}
+td,th{padding:2px 8px;text-align:left}[data-k]{cursor:grab}
+</style></head><body>
+<h1>224 Tae Kwon Rd — Parcel 171.-4-6.11</h1>
+<div>Screening tool only, not a design or survey. 1 map unit = 1 ft. Drag the markers.</div>
+<div><button data-p="0">NW well + east septic</button><button data-p="1">Cabin-side well</button><button data-p="2">Upslope demo</button>
+<button id="zi">Zoom +</button><button id="zo">Zoom −</button></div>
+<svg id="map"></svg>
+<div id="banner" class="card"></div>
+<div class="cols"><div>
+<h2>Site inputs</h2>
+Field slope % <input id="slope" type="number" placeholder="?">
+<label><input id="shallow" type="checkbox" style="width:auto"> Water enters well &lt; 50 ft deep</label>
+<h2>Checks (edge to edge, ft)</h2><div id="checks"></div>
+</div><div>
+<h2>Positions (ft from SW corner)</h2><div id="pos"></div>
+<h2>Deed courses, parcel 1</h2><table id="deed"></table>
+<h2>Parcel 2 (creek strip)</h2><svg id="p2" viewBox="-25 -110 165 135" style="max-width:300px"></svg>
+</div></div>
+<script>
+const $=id=>document.getElementById(id);
+const C=[['N',79,51,44,'W',899.08],['N',7,55,45,'E',124.92],['N',2,21,11,'E',110.91],['N',9,30,55,'W',21.6],['S',83,3,32,'E',840.73],['S',26,31,43,'W',262.61],['S',79,51,44,'E',188.18],['S',38,46,48,'W',56.97]];
+function walk(cs){const p=[[0,0]];cs.forEach(([ns,d,m,s,ew,L])=>{const r=(d+m/60+s/3600)*Math.PI/180,q=p[p.length-1];
+p.push([q[0]+(ew=='E'?1:-1)*L*Math.sin(r),q[1]+(ns=='N'?1:-1)*L*Math.cos(r)])});return p}
+const raw=walk(C),V=raw.slice(0,8).map(q=>[q[0]-raw[1][0],q[1]-raw[1][1]]);
+// name, half-width, half-height, colour
+const F={well:['Well',0,0,'#38bdf8'],leach:['Leach field + reserve',30,20,'#10b981'],tank:['Septic tank',5,3,'#f59e0b'],
+cottage:['Cottage',12.5,9,'#a78bfa'],loft:['Loft',6,5,'#c084fc'],pond:['Pond',18,12,'#22d3ee']};
+const P=[[[85,225],[385,155],[315,165],[215,185],[255,225],[185,85]],
+[[175,210],[410,145],[330,155],[215,180],[255,215],[155,80]],
+[[280,165],[115,205],[150,195],[215,185],[255,225],[185,85]]];
+let M,vb=[-130,-330,1120,520],drag=null;
+function load(i){M={};Object.keys(F).forEach((k,j)=>M[k]=[...P[i][j]])}
+const elev=e=>Math.round(1294-Math.max(0,Math.min(885,e))/885*384);
+const gap=(a,b)=>Math.hypot(...[0,1].map(i=>Math.max(Math.abs(M[a][i]-M[b][i])-F[a][i+1]-F[b][i+1],0)));
+function segD(p,a,b){const x=b[0]-a[0],y=b[1]-a[1],t=Math.max(0,Math.min(1,((p[0]-a[0])*x+(p[1]-a[1])*y)/(x*x+y*y)));return Math.hypot(p[0]-a[0]-t*x,p[1]-a[1]-t*y)}
+function inLot(p){let r=false;V.forEach((a,i)=>{const b=V[(i+7)%8];if((a[1]>p[1])!=(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])r=!r});return r}
+const rowD=p=>Math.min(...[1,2,3].map(i=>segD(p,V[i],V[i+1])));
+function clear(k){const[,w,h]=F[k];let m=1e9;for(let i=0;i<=20;i++){const f=i/10-1;
+[[f*w,h],[f*w,-h],[w,f*h],[-w,f*h]].forEach(([x,y])=>{const p=[M[k][0]+x,M[k][1]+y];
+let d=Math.min(...V.map((a,j)=>segD(p,a,V[(j+1)%8])));if(!inLot(p))d=-d;m=Math.min(m,d,rowD(p)-25)})}return m}
+function audit(){const s=$('shallow').checked?1.5:1,up=M.leach[0]-30<M.well[0],req=(up?200:100)*s;
+const cab=k=>Math.min(gap(k,'cottage'),gap(k,'loft'));
+const list=[['Well to leach field'+(up?' (treated as UPSLOPE)':''),gap('well','leach'),req],
+['Well to septic tank',gap('well','tank'),50*s],['Well to pond (value unconfirmed)',gap('well','pond'),50*s],
+['Leach field to pond',gap('leach','pond'),100],['Tank to pond',gap('tank','pond'),50],
+['Leach field to cabin',cab('leach'),20],['Tank to cabin',cab('tank'),10],
+['Leach field to property/ROW line',clear('leach'),10],['Tank to property/ROW line',clear('tank'),10],
+['Rig reach from ROW (assumption, max)',Math.max(0,rowD(M.well)-25),120,true]]
+.map(([t,a,r,max])=>({t,a,r,max,ok:max?a<=r:a>=r}));return{list,req}}
+const Y=p=>[p[0],-p[1]];
+const line=(a,b,c,w,x='')=>`<line x1="${a[0]}" y1="${-a[1]}" x2="${b[0]}" y2="${-b[1]}" stroke="${c}" stroke-width="${w}" ${x}/>`;
+const text=(p,t,x='')=>`<text x="${p[0]}" y="${-p[1]}" ${x}>${t}</text>`;
+function draw(){
+const{list,req}=audit();let s='';
+for(let x=0;x<=900;x+=100)s+=line([x,-180],[x,300],'#1e293b',1)+text([x+2,-175],x+"'E");
+[1280,1200,1120,1040,960,910].forEach(e=>{const x=(1294-e)/384*885;s+=line([x,-130],[x,280],'#10b981',.8,'stroke-dasharray="6 5" opacity=".4"')+text([x+3,285],'~'+e+"' est.")});
+s+=`<polyline points="${[1,2,3,4].map(i=>Y(V[i])).join(' ')}" fill="none" stroke="#94a3b8" stroke-width="50" opacity=".25"/>`;
+s+=`<circle cx="${V[4][0]-18}" cy="${-V[4][1]-22}" r="75" fill="none" stroke="#94a3b8" stroke-dasharray="5 4"/>`;
+s+=text([V[4][0]-90,V[4][1]+105],"75' cul-de-sac (approx. location)");
+s+=`<polygon points="${V.map(Y).join(' ')}" fill="#1e293b" fill-opacity=".4" stroke="#f59e0b" stroke-width="2.5"/>`;
+s+=line(V[0],V[7],'#facc15',5)+text([V[0][0]+8,V[0][1]+10],'NY-30');
+V.forEach((a,i)=>{const b=V[(i+1)%8],c=C[i];s+=`<circle cx="${a[0]}" cy="${-a[1]}" r="3" fill="#fbbf24"/>`;
+if(c[5]>55)s+=text([(a[0]+b[0])/2,(a[1]+b[1])/2+4],`${c[0]} ${c[1]}°${c[2]}'${c[3]}" ${c[4]} ${c[5]}'`,'text-anchor="middle"')});
+s+=`<circle cx="${M.well[0]}" cy="${-M.well[1]}" r="${req}" fill="none" stroke="${list[0].ok?'#38bdf8':'#f43f5e'}" stroke-dasharray="6 4"/>`;
+s+=text([M.well[0],M.well[1]+req+4],req+"' well-to-field",'text-anchor="middle"');
+Object.entries(F).forEach(([k,[n,w,h,c]])=>{const[x,y]=Y(M[k]);s+=`<g data-k="${k}"><circle cx="${x}" cy="${y}" r="14" fill="transparent"/>`+
+(k=='well'?`<circle cx="${x}" cy="${y}" r="6" fill="${c}"/>`:`<rect x="${x-w}" y="${y-h}" width="${2*w}" height="${2*h}" fill="${c}" fill-opacity=".6" stroke="${c}"/>`)+
+`<text x="${x}" y="${y+h+11}" text-anchor="middle">${n}</text></g>`});
+$('map').setAttribute('viewBox',vb.join(' '));$('map').innerHTML=s;
+const sl=$('slope').value===''?null:+$('slope').value,steep=sl>15,bad=steep||list.some(c=>!c.ok);
+$('banner').className='card '+(bad?'bad':'warn');
+$('banner').textContent=(bad?'FAILS one or more checks.':sl===null?'PRELIMINARY: distances pass, slope NOT MEASURED.':'PRELIMINARY: modeled checks pass.')+' Soil depth, perc test, streams, wetlands and neighbouring wells/septics are not checked.';
+$('checks').innerHTML=`<div class="card ${steep?'bad':sl===null?'warn':''}">Field slope (max 15%): ${sl===null?'not measured':sl+'% '+(steep?'FAIL':'PASS')}</div>`+
+list.map(c=>`<div class="card ${c.ok?'':'bad'}">${c.t}: <b>${Math.round(c.a)}</b> / ${c.max?'≤':'≥'} ${c.r} — ${c.ok?'PASS':'FAIL'}</div>`).join('');
+}
+function positions(){$('pos').innerHTML=Object.keys(F).map(k=>`<div>${F[k][0]} E <input type="number" data-m="${k}" data-i="0" value="${M[k][0]}"> N <input type="number" data-m="${k}" data-i="1" value="${M[k][1]}"> ~${elev(M[k][0])} ft</div>`).join('')}
+function all(){draw();positions()}
+document.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{load(+b.dataset.p);all()});
+function zoom(f){vb=[vb[0]+vb[2]*(1-f)/2,vb[1]+vb[3]*(1-f)/2,vb[2]*f,vb[3]*f];draw()}
+$('zi').onclick=()=>zoom(.8);$('zo').onclick=()=>zoom(1.25);
+$('slope').oninput=$('shallow').onchange=draw;
+$('pos').onchange=e=>{const d=e.target.dataset,v=parseFloat(e.target.value);if(!isNaN(v))M[d.m][d.i]=v;all()};
+$('map').onpointerdown=e=>{const g=e.target.closest('[data-k]');if(g){drag=g.dataset.k;$('map').setPointerCapture(e.pointerId)}};
+$('map').onpointermove=e=>{if(!drag)return;const p=new DOMPoint(e.clientX,e.clientY).matrixTransform($('map').getScreenCTM().inverse());M[drag]=[Math.round(p.x),Math.round(-p.y)];all()};
+$('map').onpointerup=$('map').onpointercancel=()=>drag=null;
+$('deed').innerHTML='<tr><th>Leg</th><th>Bearing</th><th>Feet</th></tr>'+C.map((c,i)=>`<tr><td>${i+1}</td><td>${c[0]} ${c[1]}°${c[2]}'${c[3]}" ${c[4]}</td><td>${c[5]}</td></tr>`).join('');
+const q=walk([['N',2,27,2,'W',82.2],['S',42,58,35,'E',31.34],['N',86,33,30,'E',19.23],['N',73,44,5,'E',30.47],['S',56,25,34,'E',18.96],['S',2,27,2,'E',91.1],['N',69,13,44,'W',91.96]]);
+$('p2').innerHTML=`<polygon points="${q.slice(0,7).map(Y).join(' ')}" fill="#0891b2" fill-opacity=".3" stroke="#22d3ee"/><text x="20" y="-35">0.157 ac</text><text x="0" y="18">91.96' along 50' ROW</text>`;
+load(0);all();
+</script></body></html>
