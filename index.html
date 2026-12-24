@@ -1,102 +1,944 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>224 Tae Kwon Rd — Well/Septic Screening Map</title>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>224 Tae Kwon Rd — Topo, Imagery & Well/Septic Screening Map</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
 <style>
-body{margin:0;padding:12px;background:#0b1018;color:#e2e8f0;font:13px system-ui,sans-serif}
-h1{font-size:18px;margin:0 0 4px}h2{font-size:14px;margin:14px 0 6px}
-svg{width:100%;background:#090e16;border:1px solid #334155;touch-action:none}
-svg text{font:9px monospace;fill:#cbd5e1;user-select:none}
-button,input{background:#1e293b;color:#e2e8f0;border:1px solid #475569;border-radius:6px;padding:5px 8px;margin:2px}
-input{width:62px}.card{border:1px solid #166534;border-radius:6px;padding:5px 8px;margin:4px 0}
-.bad{border-color:#f43f5e;background:#3f0d18}.warn{border-color:#f59e0b}
-.cols{display:flex;flex-wrap:wrap;gap:14px}.cols>div{flex:1 1 300px}
-td,th{padding:2px 8px;text-align:left}[data-k]{cursor:grab}
-</style></head><body>
-<h1>224 Tae Kwon Rd — Parcel 171.-4-6.11</h1>
-<div>Screening tool only, not a design or survey. 1 map unit = 1 ft. Drag the markers.</div>
-<div><button data-p="0">NW well + east septic</button><button data-p="1">Cabin-side well</button><button data-p="2">Upslope demo</button>
-<button id="zi">Zoom +</button><button id="zo">Zoom −</button></div>
-<svg id="map"></svg>
-<div id="banner" class="card"></div>
-<div class="cols"><div>
-<h2>Site inputs</h2>
-Field slope % <input id="slope" type="number" placeholder="?">
-<label><input id="shallow" type="checkbox" style="width:auto"> Water enters well &lt; 50 ft deep</label>
-<h2>Checks (edge to edge, ft)</h2><div id="checks"></div>
-</div><div>
-<h2>Positions (ft from SW corner)</h2><div id="pos"></div>
-<h2>Deed courses, parcel 1</h2><table id="deed"></table>
-<h2>Parcel 2 (creek strip)</h2><svg id="p2" viewBox="-25 -110 165 135" style="max-width:300px"></svg>
-</div></div>
-<script>
-const $=id=>document.getElementById(id);
-const C=[['N',79,51,44,'W',899.08],['N',7,55,45,'E',124.92],['N',2,21,11,'E',110.91],['N',9,30,55,'W',21.6],['S',83,3,32,'E',840.73],['S',26,31,43,'W',262.61],['S',79,51,44,'E',188.18],['S',38,46,48,'W',56.97]];
-function walk(cs){const p=[[0,0]];cs.forEach(([ns,d,m,s,ew,L])=>{const r=(d+m/60+s/3600)*Math.PI/180,q=p[p.length-1];
-p.push([q[0]+(ew=='E'?1:-1)*L*Math.sin(r),q[1]+(ns=='N'?1:-1)*L*Math.cos(r)])});return p}
-const raw=walk(C),V=raw.slice(0,8).map(q=>[q[0]-raw[1][0],q[1]-raw[1][1]]);
-// name, half-width, half-height, colour
-const F={well:['Well',0,0,'#38bdf8'],leach:['Leach field + reserve',30,20,'#10b981'],tank:['Septic tank',5,3,'#f59e0b'],
-cottage:['Cottage',12.5,9,'#a78bfa'],loft:['Loft',6,5,'#c084fc'],pond:['Pond',18,12,'#22d3ee']};
-const P=[[[85,225],[385,155],[315,165],[215,185],[255,225],[185,85]],
-[[175,210],[410,145],[330,155],[215,180],[255,215],[155,80]],
-[[280,165],[115,205],[150,195],[215,185],[255,225],[185,85]]];
-let M,vb=[-130,-330,1120,520],drag=null;
-function load(i){M={};Object.keys(F).forEach((k,j)=>M[k]=[...P[i][j]])}
-const elev=e=>Math.round(1294-Math.max(0,Math.min(885,e))/885*384);
-const gap=(a,b)=>Math.hypot(...[0,1].map(i=>Math.max(Math.abs(M[a][i]-M[b][i])-F[a][i+1]-F[b][i+1],0)));
-function segD(p,a,b){const x=b[0]-a[0],y=b[1]-a[1],t=Math.max(0,Math.min(1,((p[0]-a[0])*x+(p[1]-a[1])*y)/(x*x+y*y)));return Math.hypot(p[0]-a[0]-t*x,p[1]-a[1]-t*y)}
-function inLot(p){let r=false;V.forEach((a,i)=>{const b=V[(i+7)%8];if((a[1]>p[1])!=(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])r=!r});return r}
-const rowD=p=>Math.min(...[1,2,3].map(i=>segD(p,V[i],V[i+1])));
-function clear(k){const[,w,h]=F[k];let m=1e9;for(let i=0;i<=20;i++){const f=i/10-1;
-[[f*w,h],[f*w,-h],[w,f*h],[-w,f*h]].forEach(([x,y])=>{const p=[M[k][0]+x,M[k][1]+y];
-let d=Math.min(...V.map((a,j)=>segD(p,a,V[(j+1)%8])));if(!inLot(p))d=-d;m=Math.min(m,d,rowD(p)-25)})}return m}
-function audit(){const s=$('shallow').checked?1.5:1,up=M.leach[0]-30<M.well[0],req=(up?200:100)*s;
-const cab=k=>Math.min(gap(k,'cottage'),gap(k,'loft'));
-const list=[['Well to leach field'+(up?' (treated as UPSLOPE)':''),gap('well','leach'),req],
-['Well to septic tank',gap('well','tank'),50*s],['Well to pond (value unconfirmed)',gap('well','pond'),50*s],
-['Leach field to pond',gap('leach','pond'),100],['Tank to pond',gap('tank','pond'),50],
-['Leach field to cabin',cab('leach'),20],['Tank to cabin',cab('tank'),10],
-['Leach field to property/ROW line',clear('leach'),10],['Tank to property/ROW line',clear('tank'),10],
-['Rig reach from ROW (assumption, max)',Math.max(0,rowD(M.well)-25),120,true]]
-.map(([t,a,r,max])=>({t,a,r,max,ok:max?a<=r:a>=r}));return{list,req}}
-const Y=p=>[p[0],-p[1]];
-const line=(a,b,c,w,x='')=>`<line x1="${a[0]}" y1="${-a[1]}" x2="${b[0]}" y2="${-b[1]}" stroke="${c}" stroke-width="${w}" ${x}/>`;
-const text=(p,t,x='')=>`<text x="${p[0]}" y="${-p[1]}" ${x}>${t}</text>`;
-function draw(){
-const{list,req}=audit();let s='';
-for(let x=0;x<=900;x+=100)s+=line([x,-180],[x,300],'#1e293b',1)+text([x+2,-175],x+"'E");
-[1280,1200,1120,1040,960,910].forEach(e=>{const x=(1294-e)/384*885;s+=line([x,-130],[x,280],'#10b981',.8,'stroke-dasharray="6 5" opacity=".4"')+text([x+3,285],'~'+e+"' est.")});
-s+=`<polyline points="${[1,2,3,4].map(i=>Y(V[i])).join(' ')}" fill="none" stroke="#94a3b8" stroke-width="50" opacity=".25"/>`;
-s+=`<circle cx="${V[4][0]-18}" cy="${-V[4][1]-22}" r="75" fill="none" stroke="#94a3b8" stroke-dasharray="5 4"/>`;
-s+=text([V[4][0]-90,V[4][1]+105],"75' cul-de-sac (approx. location)");
-s+=`<polygon points="${V.map(Y).join(' ')}" fill="#1e293b" fill-opacity=".4" stroke="#f59e0b" stroke-width="2.5"/>`;
-s+=line(V[0],V[7],'#facc15',5)+text([V[0][0]+8,V[0][1]+10],'NY-30');
-V.forEach((a,i)=>{const b=V[(i+1)%8],c=C[i];s+=`<circle cx="${a[0]}" cy="${-a[1]}" r="3" fill="#fbbf24"/>`;
-if(c[5]>55)s+=text([(a[0]+b[0])/2,(a[1]+b[1])/2+4],`${c[0]} ${c[1]}°${c[2]}'${c[3]}" ${c[4]} ${c[5]}'`,'text-anchor="middle"')});
-s+=`<circle cx="${M.well[0]}" cy="${-M.well[1]}" r="${req}" fill="none" stroke="${list[0].ok?'#38bdf8':'#f43f5e'}" stroke-dasharray="6 4"/>`;
-s+=text([M.well[0],M.well[1]+req+4],req+"' well-to-field",'text-anchor="middle"');
-Object.entries(F).forEach(([k,[n,w,h,c]])=>{const[x,y]=Y(M[k]);s+=`<g data-k="${k}"><circle cx="${x}" cy="${y}" r="14" fill="transparent"/>`+
-(k=='well'?`<circle cx="${x}" cy="${y}" r="6" fill="${c}"/>`:`<rect x="${x-w}" y="${y-h}" width="${2*w}" height="${2*h}" fill="${c}" fill-opacity=".6" stroke="${c}"/>`)+
-`<text x="${x}" y="${y+h+11}" text-anchor="middle">${n}</text></g>`});
-$('map').setAttribute('viewBox',vb.join(' '));$('map').innerHTML=s;
-const sl=$('slope').value===''?null:+$('slope').value,steep=sl>15,bad=steep||list.some(c=>!c.ok);
-$('banner').className='card '+(bad?'bad':'warn');
-$('banner').textContent=(bad?'FAILS one or more checks.':sl===null?'PRELIMINARY: distances pass, slope NOT MEASURED.':'PRELIMINARY: modeled checks pass.')+' Soil depth, perc test, streams, wetlands and neighbouring wells/septics are not checked.';
-$('checks').innerHTML=`<div class="card ${steep?'bad':sl===null?'warn':''}">Field slope (max 15%): ${sl===null?'not measured':sl+'% '+(steep?'FAIL':'PASS')}</div>`+
-list.map(c=>`<div class="card ${c.ok?'':'bad'}">${c.t}: <b>${Math.round(c.a)}</b> / ${c.max?'≤':'≥'} ${c.r} — ${c.ok?'PASS':'FAIL'}</div>`).join('');
+:root{
+  --bg:#0b1018;--panel:#111827;--panel2:#0f172a;--border:#334155;
+  --text:#e2e8f0;--muted:#94a3b8;--accent:#38bdf8;--ok:#22c55e;--warn:#f59e0b;--bad:#f43f5e;
 }
-function positions(){$('pos').innerHTML=Object.keys(F).map(k=>`<div>${F[k][0]} E <input type="number" data-m="${k}" data-i="0" value="${M[k][0]}"> N <input type="number" data-m="${k}" data-i="1" value="${M[k][1]}"> ~${elev(M[k][0])} ft</div>`).join('')}
-function all(){draw();positions()}
-document.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{load(+b.dataset.p);all()});
-function zoom(f){vb=[vb[0]+vb[2]*(1-f)/2,vb[1]+vb[3]*(1-f)/2,vb[2]*f,vb[3]*f];draw()}
-$('zi').onclick=()=>zoom(.8);$('zo').onclick=()=>zoom(1.25);
-$('slope').oninput=$('shallow').onchange=draw;
-$('pos').onchange=e=>{const d=e.target.dataset,v=parseFloat(e.target.value);if(!isNaN(v))M[d.m][d.i]=v;all()};
-$('map').onpointerdown=e=>{const g=e.target.closest('[data-k]');if(g){drag=g.dataset.k;$('map').setPointerCapture(e.pointerId)}};
-$('map').onpointermove=e=>{if(!drag)return;const p=new DOMPoint(e.clientX,e.clientY).matrixTransform($('map').getScreenCTM().inverse());M[drag]=[Math.round(p.x),Math.round(-p.y)];all()};
-$('map').onpointerup=$('map').onpointercancel=()=>drag=null;
-$('deed').innerHTML='<tr><th>Leg</th><th>Bearing</th><th>Feet</th></tr>'+C.map((c,i)=>`<tr><td>${i+1}</td><td>${c[0]} ${c[1]}°${c[2]}'${c[3]}" ${c[4]}</td><td>${c[5]}</td></tr>`).join('');
-const q=walk([['N',2,27,2,'W',82.2],['S',42,58,35,'E',31.34],['N',86,33,30,'E',19.23],['N',73,44,5,'E',30.47],['S',56,25,34,'E',18.96],['S',2,27,2,'E',91.1],['N',69,13,44,'W',91.96]]);
-$('p2').innerHTML=`<polygon points="${q.slice(0,7).map(Y).join(' ')}" fill="#0891b2" fill-opacity=".3" stroke="#22d3ee"/><text x="20" y="-35">0.157 ac</text><text x="0" y="18">91.96' along 50' ROW</text>`;
-load(0);all();
-</script></body></html>
+*{box-sizing:border-box}
+body{margin:0;padding:12px;background:var(--bg);color:var(--text);font:13px/1.4 system-ui,-apple-system,sans-serif}
+h1{font-size:18px;margin:0 0 2px}
+h2{font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:#cbd5e1;margin:14px 0 6px;border-bottom:1px solid #1e293b;padding-bottom:3px}
+small,.muted{color:var(--muted);font-size:11.5px}
+a{color:#7dd3fc;text-decoration:none}a:hover{text-decoration:underline}
+button,input,select{background:#1e293b;color:var(--text);border:1px solid #475569;border-radius:6px;padding:5px 8px;margin:2px 2px 2px 0;font:inherit}
+button{cursor:pointer}button:hover{background:#334155}
+button.active,.tab.active{background:#0284c7;border-color:#38bdf8;color:#fff}
+input[type="number"]{width:66px}
+input[type="range"]{padding:0;margin:0 4px;vertical-align:middle;width:110px}
+input[type="checkbox"]{width:auto;vertical-align:middle;margin-right:4px}
+label{display:inline-flex;align-items:center;margin:2px 8px 2px 0;font-size:12px;cursor:pointer}
+.topbar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:8px}
+.tabs{display:flex;flex-wrap:wrap;gap:4px;margin:8px 0}
+.toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:4px;background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:6px;margin-bottom:6px}
+.map-wrap{position:relative;border:1px solid var(--border);border-radius:8px;overflow:hidden;background:#090e16}
+#map{display:block;width:100%;height:62vh;min-height:380px;max-height:700px;touch-action:none;cursor:grab}
+#map.panning{cursor:grabbing}
+#map text{font:10px ui-monospace,SFMono-Regular,Menlo,monospace;fill:#e2e8f0;user-select:none;paint-order:stroke;stroke:#090e16;stroke-width:3px;stroke-linejoin:round}
+[data-k]{cursor:grab}[data-k]:active{cursor:grabbing}
+#liveWrap{display:none}
+#liveMap{width:100%;height:62vh;min-height:380px;max-height:700px;background:#090e16}
+#mapHud{position:absolute;top:8px;right:8px;background:rgba(9,14,22,.82);border:1px solid #334155;border-radius:6px;padding:4px 8px;font:11px ui-monospace,monospace;pointer-events:none}
+.card{border:1px solid #166534;background:#0c2216;border-radius:6px;padding:5px 8px;margin:4px 0;font-size:12px}
+.card.warn{border-color:#d97706;background:#261a08}
+.card.bad{border-color:#f43f5e;background:#3a0c18}
+.card.info{border-color:#0284c7;background:#0b1f33}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(310px,1fr));gap:14px;margin-top:8px}
+.box{background:var(--panel);border:1px solid #1e293b;border-radius:8px;padding:10px}
+.pos-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin:3px 0;font-size:12px;border-bottom:1px solid #1e293b;padding-bottom:3px}
+.pos-name{min-width:118px;font-weight:600}
+table{width:100%;border-collapse:collapse;font-size:11.5px;font-family:ui-monospace,monospace}
+td,th{padding:3px 6px;border-bottom:1px solid #1e293b;text-align:left}
+.gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;margin-top:8px}
+.photo-card{background:var(--panel2);border:1px solid var(--border);border-radius:8px;overflow:hidden;display:flex;flex-direction:column}
+.photo-card img{width:100%;height:155px;object-fit:cover;cursor:zoom-in;display:block;background:#090e16}
+.photo-card .missing{height:155px;display:flex;align-items:center;justify-content:center;text-align:center;padding:10px;color:var(--muted);font-size:11.5px;border-bottom:1px solid #1e293b;background:#0a0f18}
+.photo-meta{padding:7px 9px;font-size:11.5px}
+.photo-meta b{display:block;color:#f1f5f9;margin-bottom:2px}
+.photo-actions{padding:0 9px 8px;display:flex;flex-wrap:wrap;gap:4px}
+.photo-actions button{font-size:11px;padding:3px 6px}
+.underlay-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:11.5px;background:#0f172a;border:1px solid #1e293b;border-radius:6px;padding:6px 8px;margin-bottom:6px}
+.pills{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.pill{background:#1e293b;border:1px solid #334155;border-radius:999px;padding:2px 8px;font-size:11px;color:#cbd5e1}
+#lightbox{position:fixed;inset:0;background:rgba(2,6,23,.92);display:none;align-items:center;justify-content:center;flex-direction:column;z-index:9999;padding:18px}
+#lightbox img{max-width:96vw;max-height:82vh;border:1px solid #475569;border-radius:6px}
+#lightbox .cap{margin-top:10px;color:#e2e8f0;font-size:13px;text-align:center;max-width:800px}
+#fileInput{display:none}
+.hidden{display:none!important}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+@media(max-width:640px){#map,#liveMap{height:52vh;min-height:320px}.grid2{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div>
+    <h1>224 Tae Kwon Rd — Parcel 171.-4-6.11</h1>
+    <div class="muted">North Blenheim, NY 12131 (Gilboa-Conesville SD) · Screening tool only, NOT an engineered design or survey. 1 SVG unit = 1 ft.</div>
+    <div class="pills">
+      <span class="pill" id="areaBadge">Parcel 1: — ac</span>
+      <span class="pill">Acres elev: 1,019.9′ – 1,378.4′ (358.5′ drop)</span>
+      <span class="pill">Overall slope: 30.7% (0.5%–73.6%)</span>
+      <span class="pill">MLS #202618025 · 2 BR / 2 BA · 920 sf · 220 gpd</span>
+      <span class="pill">No septic / No perc / Cash only / No CO</span>
+    </div>
+  </div>
+  <div style="display:flex;flex-wrap:wrap;gap:4px">
+    <a href="https://www.zillow.com/homedetails/224-Tae-Kwon-Rd-North-Blenheim-NY-12131/2055725555_zpid/" target="_blank" rel="noopener"><button type="button">Zillow Photos ↗</button></a>
+    <a href="https://www.homes.com/property/224-tae-kwon-rd-blenheim-ny/4vl6j7g5mseq9/" target="_blank" rel="noopener"><button type="button">Homes.com ↗</button></a>
+    <a href="https://www.redfin.com/NY/North-Blenheim/224-Tae-Kwon-Rd-12131/home/92729908" target="_blank" rel="noopener"><button type="button">Redfin ↗</button></a>
+    <button type="button" id="loadPhotosBtn">Load Photos / Screenshots</button>
+    <input id="fileInput" type="file" multiple accept="image/*">
+  </div>
+</div>
+
+<div class="tabs">
+  <button type="button" class="tab active" data-tab="svg">Deed + Topo Screening Map</button>
+  <button type="button" class="tab" data-tab="live">Live Satellite &amp; Topo (Online)</button>
+  <button type="button" class="tab" data-tab="gallery">Aerial &amp; Acres Gallery (<span id="imgLoadedCount">0</span>/10)</button>
+</div>
+
+<!-- TAB 1: SVG SCREENING MAP -->
+<div id="svgTab">
+  <div class="toolbar">
+    <button type="button" data-p="0">NW well + SE bench septic</button>
+    <button type="button" data-p="1">Bench-edge test</button>
+    <button type="button" data-p="2">Upslope demo (FAIL)</button>
+    <button type="button" data-p="3">Photo layout (move well)</button>
+    <span style="width:1px;height:20px;background:#334155;margin:0 4px"></span>
+    <button type="button" id="zi">Zoom +</button>
+    <button type="button" id="zo">Zoom −</button>
+    <button type="button" id="zr">Reset</button>
+    <button type="button" id="saveBtn">Export JSON</button>
+    <button type="button" id="importBtn">Import JSON</button>
+    <label><input id="showContours" type="checkbox" checked> 10′ Contours</label>
+    <label><input id="showMeasure" type="checkbox" checked> 6903 Quick Measure</label>
+    <label><input id="showDriveway" type="checkbox" checked> Driveway</label>
+  </div>
+
+  <div class="underlay-bar">
+    <b>Map Underlay:</b>
+    <select id="underlaySel"><option value="">None (Topo SVG only)</option></select>
+    <label>Opacity <input id="ulOpacity" type="range" min="0" max="1" step="0.05" value="0.55"></label>
+    <label>Scale <input id="ulScale" type="range" min="0.4" max="3.5" step="0.01" value="1.05"><span id="ulScaleV">1.05</span></label>
+    <label>Rotate° <input id="ulRot" type="range" min="-25" max="25" step="0.2" value="0"><span id="ulRotV">0</span></label>
+    <label>X <input id="ulX" type="number" step="5" value="0"></label>
+    <label>Y <input id="ulY" type="number" step="5" value="0"></label>
+    <button type="button" id="ulReset">Reset Align</button>
+  </div>
+
+  <div class="map-wrap">
+    <svg id="map" xmlns="http://www.w3.org/2000/svg"></svg>
+    <div id="mapHud">Drag markers · Drag background to pan · Scroll to zoom</div>
+  </div>
+</div>
+
+<!-- TAB 2: LIVE LEAFLET SATELLITE & TOPO -->
+<div id="liveWrap">
+  <div class="toolbar">
+    <label>Anchor SW Corner (V[1]) Lat <input id="ancLat" type="number" step="0.0001" style="width:92px" value="42.4665"></label>
+    <label>Lon <input id="ancLon" type="number" step="0.0001" style="width:96px" value="-74.4670"></label>
+    <label>Rotate° <input id="ancRot" type="number" step="0.5" style="width:58px" value="0"></label>
+    <button type="button" id="ancApply">Update Overlay</button>
+    <button type="button" id="ancFit">Fit Parcel</button>
+    <span class="muted">Seeded near Jang Soo Way / NY-30 reference coords; drag the orange SW pin onto your exact parcel corner on imagery.</span>
+  </div>
+  <div class="map-wrap"><div id="liveMap"></div></div>
+  <div id="liveErr" class="card warn hidden" style="margin-top:6px"></div>
+</div>
+
+<!-- TAB 3: AERIAL & ACRES GALLERY -->
+<div id="galleryWrap" class="hidden">
+  <div class="card info">
+    <b>How to load your attached photos:</b> Put this HTML in the same folder as your saved files (<code>6908.png</code>, <code>6907.jpg</code>, <code>6906.jpg</code>, <code>6902.jpg</code>, <code>6903.jpg</code>, <code>6904.jpg</code>, <code>6899.jpg</code>, <code>6898.jpg</code>, <code>6900.jpg</code>, <code>6901.jpg</code>) and refresh — <b>OR</b> click <b>Load Photos / Screenshots</b> above to select/attach them from anywhere. Click <b>Use as Map Underlay</b> on any Acres satellite capture (like <code>6902.jpg</code>) to align it directly under the deed lines.
+  </div>
+  <div class="gallery" id="gallery"></div>
+</div>
+
+<div id="banner" class="card" style="margin-top:8px"></div>
+<div class="card warn" style="font-size:11.5px">
+  <b>Elevation note from your Acres.com screenshots:</b> Screenshots <code>6898.jpg</code>, <code>6900.jpg</code>, and <code>6901.jpg</code> highlight the same heavy contour just east of the cottage while displaying <code>1350.00′</code>, <code>1340.00'</code>, and <code>1330.00′</code>. Here that bench-edge line is anchored at <b>1,350′</b> (matching <code>1,378.4′</code> max, <code>1370′</code>, and <code>1360′</code> above it). Confirm exact bench drop-off and slope on-site with a clinometer/laser level and perc/deep-hole test.
+</div>
+
+<div class="cols">
+  <div class="box">
+    <h2>Site &amp; System Inputs</h2>
+    <div style="margin-bottom:4px">
+      <label>Field slope % <input id="slope" type="number" step="0.5" placeholder="?"></label>
+      <span class="muted">Leach modeled topo: <b id="modSlope">—</b></span>
+    </div>
+    <div>
+      <label><input id="shallow" type="checkbox"> Water enters well &lt; 50′ deep (×1.5 Appendix 5-B)</label>
+      <label><input id="mound" type="checkbox"> Raised / mound fill apron</label>
+      <label>Apron ft <input id="apron" type="number" min="0" max="60" value="12" style="width:52px"></label>
+    </div>
+    <div style="margin-top:4px">
+      <label>Leach + reserve W <input id="lw" type="number" min="20" max="180" value="60" style="width:56px"></label>
+      <label>H <input id="lh" type="number" min="20" max="140" value="40" style="width:56px"></label>
+      <span class="muted" id="leachSqft">(2,400 sf)</span>
+    </div>
+    <div style="margin-top:4px">
+      <label><input id="rowCenter" type="checkbox" checked> West deed line is ROW centerline (−25′)</label>
+      <label>NY-30 setback ft <input id="ny30Set" type="number" min="10" max="75" value="25" style="width:52px"></label>
+    </div>
+    <div style="margin-top:4px">
+      <label><input id="culCheck" type="checkbox" checked> Enforce 75′ cul-de-sac</label>
+      <label>Max rig reach ft <input id="rigMax" type="number" min="40" max="300" value="120" style="width:58px"></label>
+      <label><input id="forceUp" type="checkbox"> Force 200′ upslope</label>
+    </div>
+
+    <h2>Setback &amp; Boundary Checks (edge-to-edge, ft)</h2>
+    <div id="checks"></div>
+    <div class="muted" style="margin-top:6px">
+      <b>Appendix 75-A / 5-B notes:</b> 2 BR = <code>220 gpd</code> design flow (110 gpd/BR); set aside 50% extra usable area for replacement/expansion whenever possible. Gravity trench max 60′; ≥4′ usable soil above bedrock/impermeable &amp; ≥2′ above seasonal high groundwater. Fill systems measure setbacks from the <b>toe of the fill slope</b>. Max slopes: 15% raised/conventional, 12% mound, 8% absorption bed. Well-to-surface-water (pond/stream) is 25′ base (37.5′ if &lt;50′ deep) under Appendix 5-B Table 1.
+    </div>
+  </div>
+
+  <div class="box">
+    <h2>Positions (ft from SW corner V[1])</h2>
+    <div id="pos"></div>
+
+    <h2>Deed Courses — Parcel 1 (5.16 ac)</h2>
+    <table id="deed"></table>
+
+    <h2>Parcel 2 (Creek Strip — <span id="p2Area">0.157 ac</span>)</h2>
+    <svg id="p2" viewBox="-25 -110 165 135" style="max-width:300px;background:#090e16;border:1px solid #334155;border-radius:6px"></svg>
+  </div>
+</div>
+
+<div id="lightbox">
+  <img id="lbImg" alt="">
+  <div class="cap" id="lbCap"></div>
+  <button type="button" id="lbClose" style="margin-top:10px">Close (Esc)</button>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script>
+const $ = id => document.getElementById(id);
+
+// -------- 1. DEED GEOMETRY (PARCEL 1 & PARCEL 2) --------
+const C = [
+  ['N',79,51,44,'W',899.08],
+  ['N',7,55,45,'E',124.92],
+  ['N',2,21,11,'E',110.91],
+  ['N',9,30,55,'W',21.60],
+  ['S',83,3,32,'E',840.73],
+  ['S',26,31,43,'W',262.61],
+  ['S',79,51,44,'E',188.18],
+  ['S',38,46,48,'W',56.97]
+];
+const C2 = [
+  ['N',2,27,2,'W',82.20],
+  ['S',42,58,35,'E',31.34],
+  ['N',86,33,30,'E',19.23],
+  ['N',73,44,5,'E',30.47],
+  ['S',56,25,34,'E',18.96],
+  ['S',2,27,2,'E',91.10],
+  ['N',69,13,44,'W',91.96]
+];
+function walk(cs){
+  const p = [[0,0]];
+  cs.forEach(([ns,d,m,s,ew,L]) => {
+    const r = (d + m/60 + s/3600) * Math.PI/180, q = p[p.length-1];
+    p.push([q[0] + (ew==='E'?1:-1)*L*Math.sin(r), q[1] + (ns==='N'?1:-1)*L*Math.cos(r)]);
+  });
+  return p;
+}
+function polyArea(pts){
+  let a = 0;
+  for(let i=0;i<pts.length;i++){
+    const p=pts[i], q=pts[(i+1)%pts.length];
+    a += p[0]*q[1] - q[0]*p[1];
+  }
+  return Math.abs(a)/2;
+}
+const raw = walk(C);
+const V = raw.slice(0,8).map(q => [q[0]-raw[1][0], q[1]-raw[1][1]]);
+const closureErr = Math.hypot(raw[8][0]-raw[0][0], raw[8][1]-raw[0][1]);
+const p1Sqft = polyArea(V);
+$('areaBadge').textContent = `Parcel 1: ${(p1Sqft/43560).toFixed(2)} ac (${Math.round(p1Sqft).toLocaleString()} sf · closure ${closureErr.toFixed(2)}′)`;
+
+const p2Raw = walk(C2), p2Pts = p2Raw.slice(0,7);
+const p2Sqft = polyArea(p2Pts);
+$('p2Area').textContent = `${(p2Sqft/43560).toFixed(3)} ac (${Math.round(p2Sqft).toLocaleString()} sf)`;
+
+// -------- 2. DIGITIZED ACRES.COM CONTOUR MODEL (1,378.4' -> 1,019.9') --------
+// Key benchmark contours traced from 6902.jpg, 6899.jpg, 6898.jpg, 6903.jpg:
+// Anchored to cottage clearing (1360' west of clearing, 1350' bench edge just east of cottage/loft)
+const Y_STOPS = [-165, -48, 80, 195, 265];
+const ANCHORS = {
+  1378.4: [-220, -145, -75, -18, 12],
+  1370:   [-130, -52,   4,  104, 152],
+  1360:   [  24,  58, 114,  168, 188],
+  1350:   [ 242, 260, 276,  278, 282],
+  1020:   [ 885, 892, 902,  910, 916]
+};
+function interpY(arr, y){
+  if(y <= Y_STOPS[0]) return arr[0];
+  if(y >= Y_STOPS[Y_STOPS.length-1]) return arr[arr.length-1];
+  for(let i=0;i<Y_STOPS.length-1;i++){
+    if(y >= Y_STOPS[i] && y <= Y_STOPS[i+1]){
+      const t = (y - Y_STOPS[i]) / (Y_STOPS[i+1] - Y_STOPS[i]);
+      return arr[i] + t*(arr[i+1]-arr[i]);
+    }
+  }
+  return arr[0];
+}
+// Build monotonic 10-ft contour table from 1378.4 down to 1020
+const CONTOUR_LIST = [1378.4];
+for(let e=1370; e>=1020; e-=10) CONTOUR_LIST.push(e);
+
+function contourX(e, y){
+  if(e >= 1378.4) return interpY(ANCHORS[1378.4], y);
+  if(e >= 1370){
+    const t = (1378.4 - e) / 8.4;
+    return interpY(ANCHORS[1378.4], y) + t*(interpY(ANCHORS[1370], y) - interpY(ANCHORS[1378.4], y));
+  }
+  if(e >= 1360){
+    const t = (1370 - e) / 10;
+    return interpY(ANCHORS[1370], y) + t*(interpY(ANCHORS[1360], y) - interpY(ANCHORS[1370], y));
+  }
+  if(e >= 1350){
+    const t = (1360 - e) / 10;
+    return interpY(ANCHORS[1360], y) + t*(interpY(ANCHORS[1350], y) - interpY(ANCHORS[1360], y));
+  }
+  // 1350 -> 1020 steep wooded eastern slope (~33 contours over ~620 ft, slightly tighter mid-upper hill)
+  const t = Math.max(0, Math.min(1, (1350 - e) / 330));
+  const ease = t * (0.86 + 0.14 * t);
+  const xStart = interpY(ANCHORS[1350], y), xEnd = interpY(ANCHORS[1020], y);
+  // Subtle natural contour wave scaled so curves never cross
+  const wave = Math.sin((y + 40)/75 + t*2.4) * 5.5 * Math.sin(t * Math.PI);
+  return xStart + ease * (xEnd - xStart) + wave;
+}
+function elevAt(x, y){
+  if(x <= contourX(1378.4, y)) return 1378.4;
+  if(x >= contourX(1020, y)) return 1019.9;
+  for(let i=0;i<CONTOUR_LIST.length-1;i++){
+    const eHi = CONTOUR_LIST[i], eLo = CONTOUR_LIST[i+1];
+    const xHi = contourX(eHi, y), xLo = contourX(eLo, y);
+    if(x >= xHi && x <= xLo){
+      const frac = (xLo - xHi) < 1e-6 ? 0 : (x - xHi)/(xLo - xHi);
+      return eHi + frac*(eLo - eHi);
+    }
+  }
+  return 1019.9;
+}
+function slopeAt(x, y){
+  const h = 5;
+  const gx = (elevAt(x+h, y) - elevAt(x-h, y)) / (2*h);
+  const gy = (elevAt(x, y+h) - elevAt(x, y-h)) / (2*h);
+  return Math.hypot(gx, gy) * 100;
+}
+
+// -------- 3. FEATURES & PRESETS (calibrated to 6902/6903/6906/6908) --------
+// key: [label, halfW, halfH, color, isCircle]
+const F = {
+  well:    ['Well', 0, 0, '#38bdf8', true],
+  leach:   ['Leach + reserve', 30, 20, '#10b981', false],
+  tank:    ['Septic tank', 5, 3, '#f59e0b', false],
+  cottage: ['Cottage', 12.5, 9, '#a78bfa', false],
+  loft:    ['Barrel loft (224)', 6, 5, '#c084fc', false],
+  trailer: ['Trailer', 7, 3.5, '#cbd5e1', false],
+  solar:   ['Solar array', 12, 7, '#60a5fa', false],
+  pond:    ['Pond', 18, 12, '#22d3ee', false]
+};
+// Photo-aligned baseline: cottage [244,82], loft [240,200], trailer [222,86], solar [198,212], pond [110,35]
+const BASE_STRUCT = { cottage:[244,82], loft:[240,200], trailer:[222,86], solar:[198,212], pond:[110,35] };
+const PRESETS = [
+  { ...BASE_STRUCT, well:[110,175], leach:[285,12],  tank:[242,40] },  // NW well + SE bench-edge septic
+  { ...BASE_STRUCT, well:[180,150], leach:[295,125], tank:[262,125] }, // Bench-edge east of clearing
+  { ...BASE_STRUCT, well:[212,130], leach:[115,195], tank:[158,165] }, // Upslope demo (FAIL)
+  { ...BASE_STRUCT, well:[210,62],  leach:[330,15],  tank:[265,55] }   // Pin-from-6908 photo ref
+];
+// Gravel driveway centerline traced from 6902.jpg & 6906.jpg
+const DRIVEWAY = [[11,95],[42,102],[92,128],[145,165],[192,190],[220,192],[204,172],[202,132],[216,105]];
+const CUL_CENTER = [V[4][0]-18, V[4][1]+22];
+const CUL_R = 75;
+
+let M = {};
+let vb = [-110, -320, 1110, 520];
+let drag = null, panning = null, activeInput = false, rafPending = false;
+let liveMap = null, parcelLayer = null, swMarker = null;
+
+// -------- 4. PHOTO GALLERY & UNDERLAY REGISTRY --------
+const PHOTOS = [
+  { file:'6908.png', title:'Drone Top-Down (Listing / Zillow)', note:'Barrel loft & solar edge (top-left), red cottage + trailer (right), blue pin in clearing, driveway & heart-shaped pond (lower-right).', isAcres:false },
+  { file:'6906.jpg', title:'Global MLS Aerial — Parcel West/North', note:'Tae Kwon Rd along bottom (west), white approx. north boundary line (left), solar facing south (right), loft, cottage & pond.', isAcres:false },
+  { file:'6907.jpg', title:'Global MLS Aerial — Valley & NY-30 View', note:'Steep wooded eastern drop toward NY-30 and valley reservoir; white approx. N/S lines framing the cottage and loft.', isAcres:false },
+  { file:'6902.jpg', title:'Acres.com Satellite + 1370.00′ Contour', note:'Full west-to-mid-hillside view. Min 1,019.9′ / Max 1,378.4′. Best image to align as a map underlay!', isAcres:true },
+  { file:'6903.jpg', title:'Acres.com Quick Measure (267′ / 128′)', note:'267′ south border run east from Tae Kwon Rd, 128′ north run past east side of cottage (601′ cumulative).', isAcres:true },
+  { file:'6904.jpg', title:'Acres.com Quick Measure Triangle', note:'Clearing checks: 50′, 83′, 130′, 131′, 54′ segments linking cottage east wall, clearing, and woods.', isAcres:true },
+  { file:'6899.jpg', title:'Acres.com 1360.00′ Contour', note:'Contour curving through woods just west of the solar array and clearing.', isAcres:true },
+  { file:'6898.jpg', title:'Acres.com 1350.00′ Contour', note:'Heavy bench-edge contour just east of cottage and 224 loft (labeled 1350.00′ near north edge).', isAcres:true },
+  { file:'6900.jpg', title:'Acres.com 1340.00′ Tooltip', note:'Hover label reads 1340.00′ near same heavy line (confirm drop-off in field).', isAcres:true },
+  { file:'6901.jpg', title:'Acres.com 1330.00′ Tooltip', note:'Hover label reads 1330.00′ south of cottage (confirm drop-off in field).', isAcres:true }
+];
+const loadedSrc = {}; // filename -> url/blobUrl
+
+function initGallery(){
+  const g = $('gallery');
+  g.innerHTML = '';
+  PHOTOS.forEach((p, idx) => {
+    const card = document.createElement('div');
+    card.className = 'photo-card';
+    card.innerHTML = `
+      <img id="pimg_${idx}" src="${p.file}" alt="${p.title}">
+      <div id="pmiss_${idx}" class="missing hidden">Drop <b>${p.file}</b> in this folder<br>or click Load Photos above</div>
+      <div class="photo-meta"><b>${p.file} — ${p.title}</b><span class="muted">${p.note}</span></div>
+      <div class="photo-actions">
+        <button type="button" data-ul="${p.file}">Use as Underlay</button>
+        <button type="button" data-lb="${idx}">Zoom</button>
+      </div>`;
+    g.appendChild(card);
+    const img = card.querySelector('img');
+    img.onload = () => {
+      loadedSrc[p.file] = img.src;
+      $('pmiss_'+idx).classList.add('hidden');
+      img.classList.remove('hidden');
+      refreshUnderlayOptions();
+    };
+    img.onerror = () => {
+      delete loadedSrc[p.file];
+      img.classList.add('hidden');
+      $('pmiss_'+idx).classList.remove('hidden');
+      refreshUnderlayOptions();
+    };
+    img.onclick = () => openLightbox(img.src, `${p.file} — ${p.title}: ${p.note}`);
+    card.querySelector('[data-lb]').onclick = () => {
+      if(loadedSrc[p.file]) openLightbox(loadedSrc[p.file], `${p.file} — ${p.title}: ${p.note}`);
+    };
+    card.querySelector('[data-ul]').onclick = () => {
+      if(!loadedSrc[p.file]){ $('loadPhotosBtn').click(); return; }
+      $('underlaySel').value = p.file;
+      switchTab('svg');
+      draw();
+    };
+  });
+}
+function refreshUnderlayOptions(){
+  const sel = $('underlaySel'), cur = sel.value;
+  sel.innerHTML = '<option value="">None (Topo SVG only)</option>';
+  const keys = Object.keys(loadedSrc);
+  $('imgLoadedCount').textContent = keys.filter(k => PHOTOS.some(p=>p.file===k)).length;
+  keys.forEach(k => {
+    const opt = document.createElement('option');
+    opt.value = k; opt.textContent = k;
+    sel.appendChild(opt);
+  });
+  if(cur && loadedSrc[cur]) sel.value = cur;
+}
+function openLightbox(src, cap){
+  $('lbImg').src = src; $('lbCap').textContent = cap; $('lightbox').style.display = 'flex';
+}
+$('lbClose').onclick = () => $('lightbox').style.display = 'none';
+$('lightbox').onclick = e => { if(e.target.id==='lightbox') $('lightbox').style.display = 'none'; };
+document.addEventListener('keydown', e => { if(e.key==='Escape') $('lightbox').style.display = 'none'; });
+
+$('loadPhotosBtn').onclick = () => $('fileInput').click();
+$('fileInput').onchange = e => {
+  Array.from(e.target.files || []).forEach(f => {
+    const url = URL.createObjectURL(f);
+    loadedSrc[f.name] = url;
+    const idx = PHOTOS.findIndex(p => p.file.toLowerCase() === f.name.toLowerCase());
+    if(idx >= 0){
+      const img = $('pimg_'+idx);
+      img.src = url;
+      loadedSrc[PHOTOS[idx].file] = url;
+    } else {
+      PHOTOS.push({ file:f.name, title:'Custom Upload', note:'User-loaded aerial / map capture.', isAcres:false });
+      const n = PHOTOS.length - 1;
+      const card = document.createElement('div');
+      card.className = 'photo-card';
+      card.innerHTML = `<img id="pimg_${n}" src="${url}" alt="${f.name}"><div class="photo-meta"><b>${f.name}</b><span class="muted">Custom upload</span></div>
+        <div class="photo-actions"><button type="button" data-ul="${f.name}">Use as Underlay</button><button type="button" data-lb="${n}">Zoom</button></div>`;
+      card.querySelector('img').onclick = () => openLightbox(url, f.name);
+      card.querySelector('[data-lb]').onclick = () => openLightbox(url, f.name);
+      card.querySelector('[data-ul]').onclick = () => { $('underlaySel').value = f.name; switchTab('svg'); draw(); };
+      $('gallery').appendChild(card);
+    }
+  });
+  refreshUnderlayOptions();
+  // Auto-select 6902.jpg if uploaded and none currently set
+  if(!$('underlaySel').value && loadedSrc['6902.jpg']){ $('underlaySel').value = '6902.jpg'; draw(); }
+  e.target.value = '';
+};
+
+// -------- 5. GEOMETRY & NYSDOH AUDIT --------
+function dims(k){
+  if(k==='leach'){
+    const w = Math.max(10, parseFloat($('lw').value)||60)/2;
+    const h = Math.max(10, parseFloat($('lh').value)||40)/2;
+    const ap = $('mound').checked ? Math.max(0, parseFloat($('apron').value)||0) : 0;
+    return [w, h, ap];
+  }
+  return [F[k][1], F[k][2], 0];
+}
+function gap(a, b, includeApron=true){
+  const [aw, ah, aa] = dims(a), [bw, bh, ba] = dims(b);
+  const exA = includeApron ? aa : 0, exB = includeApron ? ba : 0;
+  const dx = Math.max(Math.abs(M[a][0]-M[b][0]) - (aw+exA) - (bw+exB), 0);
+  const dy = Math.max(Math.abs(M[a][1]-M[b][1]) - (ah+exA) - (bh+exB), 0);
+  return Math.hypot(dx, dy);
+}
+function segD(p, a, b){
+  const x = b[0]-a[0], y = b[1]-a[1], l2 = x*x+y*y;
+  const t = l2===0 ? 0 : Math.max(0, Math.min(1, ((p[0]-a[0])*x + (p[1]-a[1])*y)/l2));
+  return Math.hypot(p[0]-a[0]-t*x, p[1]-a[1]-t*y);
+}
+function inLot(p){
+  let r = false;
+  for(let i=0;i<8;i++){
+    const a=V[i], b=V[(i+7)%8];
+    if((a[1]>p[1]) !== (b[1]>p[1]) && p[0] < (b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0]) r = !r;
+  }
+  return r;
+}
+const rowD = p => Math.min(segD(p,V[1],V[2]), segD(p,V[2],V[3]), segD(p,V[3],V[4]));
+const ny30D = p => segD(p, V[7], V[0]);
+const culD = p => Math.hypot(p[0]-CUL_CENTER[0], p[1]-CUL_CENTER[1]) - CUL_R;
+
+function samplePoints(k, includeApron=true){
+  const [w0, h0, ap] = dims(k);
+  const w = w0 + (includeApron?ap:0), h = h0 + (includeApron?ap:0);
+  const cx = M[k][0], cy = M[k][1];
+  if(w===0 && h===0) return [[cx, cy]];
+  const pts = [];
+  for(let i=0;i<=8;i++){
+    const f = i/4 - 1;
+    pts.push([cx+f*w, cy+h], [cx+f*w, cy-h], [cx+w, cy+f*h], [cx-w, cy+f*h]);
+  }
+  pts.push([cx, cy]);
+  return pts;
+}
+function clearMetrics(k){
+  const rowInset = $('rowCenter').checked ? 25 : 0;
+  const doCul = $('culCheck').checked;
+  let minLot = 1e9, minRow = 1e9, minNy30 = 1e9, minCul = 1e9;
+  samplePoints(k, true).forEach(p => {
+    let dLot = Math.min(...V.map((a,j) => segD(p, a, V[(j+1)%8])));
+    if(!inLot(p)) dLot = -dLot;
+    if(dLot < minLot) minLot = dLot;
+    const dRow = rowD(p) - rowInset;
+    if(dRow < minRow) minRow = dRow;
+    const dNy = ny30D(p);
+    if(dNy < minNy30) minNy30 = dNy;
+    if(doCul){ const dC = culD(p); if(dC < minCul) minCul = dC; }
+  });
+  return { minLot, minRow, minNy30, minCul };
+}
+function leachMaxElev(){
+  let mx = -1e9;
+  samplePoints('leach', true).forEach(p => { const e = elevAt(p[0], p[1]); if(e > mx) mx = e; });
+  return mx;
+}
+function audit(){
+  const shallow = $('shallow').checked;
+  const s = shallow ? 1.5 : 1;
+  const wellE = elevAt(M.well[0], M.well[1]);
+  const leachE = leachMaxElev();
+  const leachCenterE = elevAt(M.leach[0], M.leach[1]);
+  const up = $('forceUp').checked || (leachE > wellE + 0.5);
+  const reqWellLeach = (up ? 200 : 100) * s;
+  const reqWellTank = 50 * s;
+  const reqWellPond = 25 * s; // NYSDOH Appendix 5-B Table 1 (surface water/pond)
+  const rigMax = Math.max(40, parseFloat($('rigMax').value)||120);
+  const rowInset = $('rowCenter').checked ? 25 : 0;
+  const ny30Req = Math.max(10, parseFloat($('ny30Set').value)||25);
+
+  const lc = clearMetrics('leach'), tc = clearMetrics('tank'), wc = clearMetrics('well');
+  const cabDist = k => Math.min(gap(k,'cottage'), gap(k,'loft'));
+  const overlapWarn = Math.min(gap('leach','cottage'), gap('leach','loft'), gap('leach','trailer'), gap('leach','solar'), gap('leach','pond'));
+
+  const list = [
+    [`Well to leach field${up?' (UPSLOPE/upgrade)':' (downslope)'}`, gap('well','leach'), reqWellLeach, false],
+    ['Well to septic tank', gap('well','tank'), reqWellTank, false],
+    ['Well to pond (App. 5-B Table 1)', gap('well','pond'), reqWellPond, false],
+    ['Leach field to pond', gap('leach','pond'), 100, false],
+    ['Septic tank to pond', gap('tank','pond'), 50, false],
+    ['Leach field to cottage/loft', cabDist('leach'), 20, false],
+    ['Septic tank to cottage/loft', cabDist('tank'), 10, false],
+    ['Leach to property / ROW line', Math.min(lc.minLot, lc.minRow), 10, false],
+    ['Tank to property / ROW line', Math.min(tc.minLot, tc.minRow), 10, false],
+    ['Well inside lot / clear of ROW', Math.min(wc.minLot, wc.minRow), 0, false],
+    ['Leach/tank clear of NY-30 frontage', Math.min(lc.minNy30, tc.minNy30), ny30Req, false],
+    ['All utilities clear of 75′ cul-de-sac', $('culCheck').checked ? Math.min(lc.minCul, tc.minCul, wc.minCul) : 999, 0, false],
+    ['Well-rig reach from ROW edge (max)', Math.max(0, rowD(M.well)-rowInset), rigMax, true]
+  ].map(([t,a,r,isMax]) => ({ t, a, r, isMax, ok: isMax ? a<=r : a>=r }));
+
+  // Check structures inside lot
+  const structOut = ['cottage','loft','trailer','solar','pond'].filter(k => clearMetrics(k).minLot < -0.5);
+  return { list, reqWellLeach, up, wellE, leachCenterE, leachE, overlapWarn, structOut, modLeachSlope: slopeAt(M.leach[0], M.leach[1]) };
+}
+
+// -------- 6. SVG RENDERING (STATIC + DYNAMIC LAYERS) --------
+const Y = p => [p[0], -p[1]];
+const lineSvg = (a,b,c,w,x='') => `<line x1="${a[0].toFixed(1)}" y1="${(-a[1]).toFixed(1)}" x2="${b[0].toFixed(1)}" y2="${(-b[1]).toFixed(1)}" stroke="${c}" stroke-width="${w}" ${x}/>`;
+const textSvg = (p,t,x='') => `<text x="${p[0].toFixed(1)}" y="${(-p[1]).toFixed(1)}" ${x}>${t}</text>`;
+
+function buildContoursSvg(){
+  if(!$('showContours').checked) return '';
+  let s = '';
+  for(let e=1370; e>=1020; e-=10){
+    const idx = (e % 50 === 0);
+    const pts = [];
+    for(let y=-165; y<=265; y+=20) pts.push([contourX(e, y), y]);
+    const pStr = pts.map(p => `${p[0].toFixed(1)},${(-p[1]).toFixed(1)}`).join(' ');
+    s += `<polyline points="${pStr}" fill="none" stroke="${idx?'#fbbf24':'#34d399'}" stroke-width="${idx?1.6:0.75}" opacity="${idx?0.78:0.35}"/>`;
+    if(idx || e===1370 || e===1360){
+      const lx = contourX(e, 248);
+      s += textSvg([lx+2, 248], `${e}'`, `style="fill:${idx?'#fde68a':'#6ee7b7'};font-size:9px"`);
+    }
+  }
+  return s;
+}
+
+function draw(){
+  const { list, reqWellLeach, up, wellE, leachCenterE, overlapWarn, structOut, modLeachSlope } = audit();
+  let s = '';
+
+  // Optional aligned photo underlay behind parcel polygon
+  const ulKey = $('underlaySel').value;
+  if(ulKey && loadedSrc[ulKey]){
+    const op = parseFloat($('ulOpacity').value)||0.55;
+    const sc = parseFloat($('ulScale').value)||1;
+    const rot = parseFloat($('ulRot').value)||0;
+    const ox = parseFloat($('ulX').value)||0;
+    const oy = parseFloat($('ulY').value)||0;
+    const w = 960 * sc, h = 540 * sc;
+    const cx = 440 + ox, cy = -55 - oy;
+    s += `<g opacity="${op}" transform="translate(${cx},${cy}) rotate(${rot})">
+      <image href="${loadedSrc[ulKey]}" x="${-w/2}" y="${-h/2}" width="${w}" height="${h}" preserveAspectRatio="xMidYMid meet"/>
+    </g>`;
+  }
+
+  // Easting gridlines
+  for(let x=0; x<=900; x+=100){
+    s += lineSvg([x,-180],[x,290],'#1e293b',0.9) + textSvg([x+3,-172], `${x}'E`, 'style="fill:#64748b;font-size:9px"');
+  }
+
+  // Contours
+  s += buildContoursSvg();
+
+  // Tae Kwon Rd ROW band + Cul-de-sac
+  const rowPts = [1,2,3,4].map(i=>Y(V[i]).map(n=>n.toFixed(1)).join(',')).join(' ');
+  s += `<polyline points="${rowPts}" fill="none" stroke="#94a3b8" stroke-width="50" opacity="0.22"/>`;
+  if($('culCheck').checked){
+    s += `<circle cx="${CUL_CENTER[0]}" cy="${-CUL_CENTER[1]}" r="${CUL_R}" fill="#94a3b8" fill-opacity="0.08" stroke="#94a3b8" stroke-dasharray="5 4"/>`;
+    s += textSvg([CUL_CENTER[0]-58, CUL_CENTER[1]+CUL_R+8], "75' cul-de-sac (approx.)", 'style="fill:#cbd5e1;font-size:8.5px"');
+  }
+
+  // Parcel 1 boundary + NY-30 frontage
+  s += `<polygon points="${V.map(p=>Y(p).map(n=>n.toFixed(1)).join(',')).join(' ')}" fill="#0f172a" fill-opacity="${ulKey?0.12:0.35}" stroke="#f59e0b" stroke-width="2.5"/>`;
+  s += lineSvg(V[7], V[0], '#facc15', 5) + textSvg([V[0][0]+6, V[0][1]+8], 'NY-30', 'style="fill:#facc15"');
+  s += textSvg([-72, 118], 'Tae Kwon Rd', 'transform="rotate(-84 -72 -118)" style="fill:#cbd5e1;font-size:9px"');
+
+  // Corner pins & bearing labels
+  V.forEach((a,i) => {
+    const b = V[(i+1)%8], c = C[i];
+    s += `<circle cx="${a[0].toFixed(1)}" cy="${(-a[1]).toFixed(1)}" r="3.2" fill="#fbbf24"/>`;
+    if(c[5] > 55){
+      const mid = [(a[0]+b[0])/2, (a[1]+b[1])/2 + (i===4?12:-10)];
+      s += textSvg(mid, `${c[0]} ${c[1]}°${c[2]}'${c[3]}" ${c[4]} ${c[5]}'`, 'text-anchor="middle" style="font-size:8.5px;fill:#fde68a"');
+    }
+  });
+
+  // Gravel driveway from 6902.jpg / 6906.jpg
+  if($('showDriveway').checked){
+    const dStr = DRIVEWAY.map(p=>`${p[0]},${-p[1]}`).join(' ');
+    s += `<polyline points="${dStr}" fill="none" stroke="#9ca3af" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" opacity="0.45"/>`;
+  }
+
+  // 6903.jpg Quick Measure reference lines
+  if($('showMeasure').checked){
+    const sPt = [267*0.98439, -267*0.17602];
+    const cPt = [sPt[0], sPt[1]+128];
+    s += lineSvg(V[1], sPt, '#38bdf8', 1.4, 'stroke-dasharray="4 3" opacity="0.8"');
+    s += lineSvg(sPt, cPt, '#38bdf8', 1.4, 'stroke-dasharray="4 3" opacity="0.8"');
+    s += textSvg([(V[1][0]+sPt[0])/2, (V[1][1]+sPt[1])/2-11], "267' (6903)", 'text-anchor="middle" style="fill:#7dd3fc;font-size:8.5px"');
+    s += textSvg([sPt[0]+6, (sPt[1]+cPt[1])/2], "128' (6903)", 'style="fill:#7dd3fc;font-size:8.5px"');
+  }
+
+  // Blue pin reference from 6908.png
+  s += `<circle cx="210" cy="-62" r="4" fill="none" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="2 2"/>`;
+
+  // Well setback circle
+  s += `<circle cx="${M.well[0]}" cy="${-M.well[1]}" r="${reqWellLeach}" fill="none" stroke="${list[0].ok?'#38bdf8':'#f43f5e'}" stroke-width="1.5" stroke-dasharray="6 4"/>`;
+  s += textSvg([M.well[0], M.well[1]+reqWellLeach+6], `${reqWellLeach}' well-to-field${up?' (upslope)':''}`, `text-anchor="middle" style="fill:${list[0].ok?'#7dd3fc':'#fda4af'}"`);
+
+  // Draggable markers (leach fill-apron toe drawn when mound checked)
+  Object.keys(F).forEach(k => {
+    const [n,, , c, isC] = F[k];
+    const [hw, hh, ap] = dims(k);
+    const [x, y] = Y(M[k]);
+    s += `<g data-k="${k}">`;
+    if(k==='leach' && ap>0){
+      s += `<rect x="${x-hw-ap}" y="${y-hh-ap}" width="${2*(hw+ap)}" height="${2*(hh+ap)}" fill="#f59e0b" fill-opacity="0.16" stroke="#f59e0b" stroke-dasharray="4 3" stroke-width="1.2"/>`;
+    }
+    if(isC){
+      s += `<circle cx="${x}" cy="${y}" r="16" fill="transparent"/>`;
+      s += `<circle cx="${x}" cy="${y}" r="6.5" fill="${c}" stroke="#fff" stroke-width="1.2"/>`;
+      s += `<text x="${x}" y="${y+16}" text-anchor="middle" style="fill:${c}">${n}</text>`;
+    } else if(k==='pond'){
+      s += `<ellipse cx="${x}" cy="${y}" rx="${hw}" ry="${hh}" fill="${c}" fill-opacity="0.52" stroke="${c}" stroke-width="1.5"/>`;
+      s += `<text x="${x}" y="${y+hh+11}" text-anchor="middle">${n}</text>`;
+    } else {
+      s += `<rect x="${x-hw}" y="${y-hh}" width="${2*hw}" height="${2*hh}" fill="${c}" fill-opacity="0.58" stroke="${c}" stroke-width="1.5"/>`;
+      s += `<text x="${x}" y="${y+hh+11}" text-anchor="middle">${n}</text>`;
+    }
+    s += `</g>`;
+  });
+
+  const mapEl = $('map');
+  mapEl.setAttribute('viewBox', vb.map(v=>v.toFixed(1)).join(' '));
+  mapEl.innerHTML = s;
+
+  // Readouts
+  const [lw, lh] = [parseFloat($('lw').value)||60, parseFloat($('lh').value)||40];
+  $('leachSqft').textContent = `(${(lw*lh).toLocaleString()} sf${$('mound').checked?' + '+($('apron').value||0)+'\' toe apron':''})`;
+  $('modSlope').textContent = `${modLeachSlope.toFixed(1)}% (${leachCenterE.toFixed(0)}' vs well ${wellE.toFixed(0)}')`;
+
+  const sl = $('slope').value==='' ? null : parseFloat($('slope').value);
+  const steep = sl!==null && sl > 15;
+  const modSteep = modLeachSlope > 15;
+  const failed = list.filter(c => !c.ok);
+  const bad = steep || failed.length > 0 || structOut.length > 0;
+
+  $('banner').className = 'card ' + (bad?'bad':(sl===null||modSteep)?'warn':'');
+  let msg = bad
+    ? `FAILS ${failed.length + (steep?1:0) + (structOut.length?1:0)} check(s).`
+    : (sl===null ? 'PRELIMINARY: modeled setbacks pass; field slope NOT MEASURED.' : 'PRELIMINARY: entered field checks pass.');
+  if(modSteep) msg += ` Modeled topo slope at leach center is ${modLeachSlope.toFixed(1)}% (>15%!).`;
+  if(overlapWarn < 0.5) msg += ' Check leach overlap with nearby feature!';
+  if(structOut.length) msg += ` Out-of-bounds: ${structOut.join(', ')}.`;
+  msg += ' Soil depth, perc test, bedrock, groundwater, wetlands, creek & neighbor wells/septics are not checked.';
+  $('banner').textContent = msg;
+
+  const slopeNote = sl===null
+    ? `not measured (modeled topo here: ${modLeachSlope.toFixed(1)}%)`
+    : `${sl}% — ${steep?'FAIL (>15%)':(sl>12?'PASS raised/conv, FAIL mound (>12%)':(sl>8?'PASS mound/raised, FAIL bed (>8%)':'PASS'))}`;
+
+  $('checks').innerHTML =
+    `<div class="card ${steep?'bad':sl===null||modSteep?'warn':''}">Field slope (App. 75-A max 15%): <b>${slopeNote}</b></div>` +
+    list.map(c => `<div class="card ${c.ok?'':'bad'}">${c.t}: <b>${Math.round(c.a)}′</b> / ${c.isMax?'≤':'≥'} ${Math.round(c.r*10)/10}′ — <b>${c.ok?'PASS':'FAIL'}</b></div>`).join('');
+
+  if(!activeInput) syncPosInputs();
+  updateLiveOverlay();
+}
+
+function buildPosRows(){
+  $('pos').innerHTML = Object.keys(F).map(k => `
+    <div class="pos-row">
+      <span class="pos-name" style="color:${F[k][3]}">${F[k][0]}</span>
+      E <input type="number" id="pe_${k}" data-m="${k}" data-i="0">
+      N <input type="number" id="pn_${k}" data-m="${k}" data-i="1">
+      <span class="muted" id="pz_${k}">—</span>
+    </div>`).join('');
+  $('pos').querySelectorAll('input').forEach(inp => {
+    inp.onfocus = () => activeInput = true;
+    inp.onblur = () => { activeInput = false; syncPosInputs(); };
+    inp.onchange = () => {
+      const v = parseFloat(inp.value);
+      if(!isNaN(v)){ M[inp.dataset.m][+inp.dataset.i] = Math.round(v); scheduleDraw(); }
+    };
+  });
+}
+function syncPosInputs(){
+  Object.keys(F).forEach(k => {
+    const e = $('pe_'+k), n = $('pn_'+k), z = $('pz_'+k);
+    if(e && document.activeElement!==e) e.value = M[k][0];
+    if(n && document.activeElement!==n) n.value = M[k][1];
+    if(z) z.textContent = `~${Math.round(elevAt(M[k][0], M[k][1]))}′ (${slopeAt(M[k][0], M[k][1]).toFixed(1)}%)`;
+  });
+}
+function scheduleDraw(){
+  if(rafPending) return;
+  rafPending = true;
+  requestAnimationFrame(() => { rafPending = false; draw(); });
+}
+
+function loadPreset(i){
+  M = {};
+  Object.keys(F).forEach(k => M[k] = [...PRESETS[i][k]]);
+  draw();
+}
+
+// -------- 7. INTERACTION: DRAG MARKERS, PAN, WHEEL ZOOM --------
+function svgPt(clientX, clientY){
+  const m = $('map');
+  return new DOMPoint(clientX, clientY).matrixTransform(m.getScreenCTM().inverse());
+}
+$('map').onpointerdown = e => {
+  const g = e.target.closest('[data-k]');
+  if(g){
+    drag = g.dataset.k;
+    $('map').setPointerCapture(e.pointerId);
+    return;
+  }
+  const p = svgPt(e.clientX, e.clientY);
+  panning = { x: p.x, y: p.y, vb0: [...vb] };
+  $('map').classList.add('panning');
+  $('map').setPointerCapture(e.pointerId);
+};
+$('map').onpointermove = e => {
+  if(drag){
+    const p = svgPt(e.clientX, e.clientY);
+    M[drag] = [Math.round(p.x), Math.round(-p.y)];
+    $('mapHud').textContent = `${F[drag][0]}: ${M[drag][0]}'E, ${M[drag][1]}'N · ~${Math.round(elevAt(M[drag][0], M[drag][1]))}′ · slope ${slopeAt(M[drag][0], M[drag][1]).toFixed(1)}%`;
+    scheduleDraw();
+  } else if(panning){
+    const m = $('map');
+    const ctm = m.getScreenCTM().inverse();
+    const cur = new DOMPoint(e.clientX, e.clientY).matrixTransform(ctm);
+    const dx = cur.x - panning.x, dy = cur.y - panning.y;
+    vb[0] = panning.vb0[0] - dx;
+    vb[1] = panning.vb0[1] - dy;
+    panning.vb0 = [...vb];
+    // Recompute anchor with updated viewBox immediately
+    scheduleDraw();
+  }
+};
+$('map').onpointerup = $('map').onpointercancel = () => {
+  drag = null; panning = null;
+  $('map').classList.remove('panning');
+  syncPosInputs();
+};
+$('map').addEventListener('wheel', e => {
+  e.preventDefault();
+  const f = e.deltaY < 0 ? 0.85 : 1.18;
+  const p = svgPt(e.clientX, e.clientY);
+  vb = [p.x - (p.x - vb[0])*f, p.y - (p.y - vb[1])*f, vb[2]*f, vb[3]*f];
+  scheduleDraw();
+}, { passive:false });
+
+function zoom(f){
+  vb = [vb[0]+vb[2]*(1-f)/2, vb[1]+vb[3]*(1-f)/2, vb[2]*f, vb[3]*f];
+  draw();
+}
+$('zi').onclick = () => zoom(0.8);
+$('zo').onclick = () => zoom(1.25);
+$('zr').onclick = () => { vb = [-110, -320, 1110, 520]; draw(); };
+
+document.querySelectorAll('[data-p]').forEach(b => b.onclick = () => loadPreset(+b.dataset.p));
+['slope','shallow','mound','apron','lw','lh','rowCenter','ny30Set','culCheck','rigMax','forceUp','showContours','showMeasure','showDriveway','underlaySel','ulOpacity','ulScale','ulRot','ulX','ulY']
+  .forEach(id => {
+    const el = $(id);
+    el.addEventListener(el.type==='range'||el.type==='number'?'input':'change', () => {
+      if(id==='ulScale') $('ulScaleV').textContent = parseFloat(el.value).toFixed(2);
+      if(id==='ulRot') $('ulRotV').textContent = el.value;
+      scheduleDraw();
+    });
+  });
+$('ulReset').onclick = () => {
+  $('ulOpacity').value = 0.55; $('ulScale').value = 1.05; $('ulScaleV').textContent = '1.05';
+  $('ulRot').value = 0; $('ulRotV').textContent = '0'; $('ulX').value = 0; $('ulY').value = 0;
+  draw();
+};
+
+// Export / Import JSON layout
+$('saveBtn').onclick = () => {
+  const payload = JSON.stringify({ M, slope:$('slope').value, lw:$('lw').value, lh:$('lh').value, shallow:$('shallow').checked, mound:$('mound').checked, apron:$('apron').value }, null, 2);
+  const blob = new Blob([payload], {type:'application/json'});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = '224-tae-kwon-layout.json'; a.click();
+};
+$('importBtn').onclick = () => {
+  const txt = prompt('Paste exported JSON layout:');
+  if(!txt) return;
+  try {
+    const d = JSON.parse(txt);
+    if(d.M){ Object.keys(F).forEach(k => { if(Array.isArray(d.M[k])) M[k] = d.M[k].map(Number); }); }
+    if(d.slope!==undefined) $('slope').value = d.slope;
+    if(d.lw) $('lw').value = d.lw; if(d.lh) $('lh').value = d.lh;
+    if(d.shallow!==undefined) $('shallow').checked = d.shallow;
+    if(d.mound!==undefined) $('mound').checked = d.mound;
+    if(d.apron!==undefined) $('apron').value = d.apron;
+    draw();
+  } catch(err){ alert('Invalid JSON: ' + err.message); }
+};
+
+// -------- 8. TABS & LIVE LEAFLET SATELLITE / TOPO MAP --------
+function switchTab(t){
+  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab===t));
+  $('svgTab').classList.toggle('hidden', t!=='svg');
+  $('liveWrap').style.display = t==='live' ? 'block' : 'none';
+  $('galleryWrap').classList.toggle('hidden', t!=='gallery');
+  if(t==='live') initLiveMap();
+}
+document.querySelectorAll('.tab').forEach(b => b.onclick = () => switchTab(b.dataset.tab));
+
+function ftToLatLon(eFt, nFt){
+  const lat0 = parseFloat($('ancLat').value)||42.4665;
+  const lon0 = parseFloat($('ancLon').value)||-74.4670;
+  const rad = (parseFloat($('ancRot').value)||0) * Math.PI/180;
+  const er = eFt*Math.cos(rad) - nFt*Math.sin(rad);
+  const nr = eFt*Math.sin(rad) + nFt*Math.cos(rad);
+  const mPerFt = 0.3048;
+  const dLat = (nr * mPerFt) / 111132;
+  const dLon = (er * mPerFt) / (111320 * Math.cos(lat0 * Math.PI/180));
+  return [lat0 + dLat, lon0 + dLon];
+}
+function initLiveMap(){
+  if(typeof L === 'undefined'){
+    $('liveErr').classList.remove('hidden');
+    $('liveErr').textContent = 'Leaflet could not load (offline or blocked CDN). Use the SVG + Photo Underlay tab offline.';
+    return;
+  }
+  if(!liveMap){
+    liveMap = L.map('liveMap').setView([42.4665, -74.4670], 17);
+    const esriSat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+      maxZoom: 20, attribution: 'Esri World Imagery'
+    }).addTo(liveMap);
+    const esriTopo = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', {
+      maxZoom: 20, attribution: 'Esri World Topo'
+    });
+    const openTopo = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
+      maxZoom: 17, attribution: 'OpenTopoMap'
+    });
+    L.control.layers({ 'Esri Satellite': esriSat, 'Esri Topo': esriTopo, 'OpenTopoMap (Contours)': openTopo }).addTo(liveMap);
+    parcelLayer = L.layerGroup().addTo(liveMap);
+    swMarker = L.marker([42.4665, -74.4670], { draggable:true, title:'Drag to SW Parcel Corner V[1]' }).addTo(liveMap);
+    swMarker.bindTooltip('SW corner V[1] — drag onto Tae Kwon Rd corner', { direction:'left' });
+    swMarker.on('dragend', () => {
+      const ll = swMarker.getLatLng();
+      $('ancLat').value = ll.lat.toFixed(6);
+      $('ancLon').value = ll.lng.toFixed(6);
+      updateLiveOverlay();
+    });
+    updateLiveOverlay();
+    setTimeout(() => liveMap.fitBounds(parcelLayer.getBounds().pad(0.25)), 150);
+  } else {
+    setTimeout(() => liveMap.invalidateSize(), 80);
+    updateLiveOverlay();
+  }
+}
+function updateLiveOverlay(){
+  if(!liveMap || !parcelLayer) return;
+  parcelLayer.clearLayers();
+  const lat0 = parseFloat($('ancLat').value)||42.4665;
+  const lon0 = parseFloat($('ancLon').value)||-74.4670;
+  swMarker.setLatLng([lat0, lon0]);
+  L.polygon(V.map(p => ftToLatLon(p[0], p[1])), { color:'#f59e0b', weight:2.5, fillOpacity:0.08 }).addTo(parcelLayer);
+  // Plot key contours on satellite
+  [1370, 1360, 1350, 1300, 1250, 1200, 1150, 1100, 1050].forEach(e => {
+    const pts = [];
+    for(let y=-160; y<=260; y+=25) pts.push(ftToLatLon(contourX(e, y), y));
+    L.polyline(pts, { color: e===1350?'#fde047':'#34d399', weight: e===1350?2:1, opacity:0.7 }).addTo(parcelLayer);
+  });
+  Object.keys(F).forEach(k => {
+    const ll = ftToLatLon(M[k][0], M[k][1]);
+    L.circleMarker(ll, { radius: k==='well'?6:5, color:'#fff', weight:1, fillColor:F[k][3], fillOpacity:0.9 })
+      .bindPopup(`<b>${F[k][0]}</b><br>~${Math.round(elevAt(M[k][0], M[k][1]))}′ · ${slopeAt(M[k][0], M[k][1]).toFixed(1)}% slope`)
+      .addTo(parcelLayer);
+  });
+}
+$('ancApply').onclick = updateLiveOverlay;
+$('ancFit').onclick = () => { if(liveMap && parcelLayer) liveMap.fitBounds(parcelLayer.getBounds().pad(0.25)); };
+
+// -------- 9. STATIC TABLES & BOOT --------
+$('deed').innerHTML = '<tr><th>Leg</th><th>Bearing</th><th>Feet</th></tr>' +
+  C.map((c,i) => `<tr><td>${i+1}</td><td>${c[0]} ${c[1]}°${String(c[2]).padStart(2,'0')}′${String(c[3]).padStart(2,'0')}″ ${c[4]}</td><td>${c[5].toFixed(2)}</td></tr>`).join('');
+
+$('p2').innerHTML = `<polygon points="${p2Pts.map(p=>Y(p).map(n=>n.toFixed(1)).join(',')).join(' ')}" fill="#0891b2" fill-opacity="0.32" stroke="#22d3ee" stroke-width="1.5"/>` +
+  `<text x="16" y="-42" fill="#e2e8f0" font-size="10">${(p2Sqft/43560).toFixed(3)} ac</text>` +
+  `<text x="0" y="16" fill="#94a3b8" font-size="8.5">91.96′ along 50′ ROW</text>`;
+
+buildPosRows();
+initGallery();
+loadPreset(0);
+</script>
+</body>
+</html>
